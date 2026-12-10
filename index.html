@@ -2,8 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="referrer" content="no-referrer" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="no-brainer-remover" />
+
+  <!-- Web Favicon & iPad Home Screen App Icon -->
+  <link rel="icon" type="image/png" href="./icon.png" />
+  <link rel="apple-touch-icon" href="./icon.png" />
+
   <!-- Strict CSP: Allows ONNX WASM/JS glue execution & model fetches ONLY from pinned CDNs; blocks all other outbound connections -->
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'none';
@@ -15,11 +23,12 @@
     base-uri 'none';
     form-action 'none';
   " />
-  <title>Zero-Persistence AI Background Remover</title>
+  <title>no-brainer-remover</title>
   <style>
     :root {
       --bg: #0f172a;
       --card: #1e293b;
+      --card-elevated: #263349;
       --border: #334155;
       --text: #f8fafc;
       --muted: #94a3b8;
@@ -29,79 +38,264 @@
       --danger-hover: #dc2626;
       --ok: #10b981;
     }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; }
     body {
-      margin: 0; padding: 2rem 1rem; background: var(--bg); color: var(--text);
-      display: flex; flex-direction: column; align-items: center; min-height: 100vh;
+      margin: 0;
+      padding: 1.75rem 1rem 6.5rem;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
     }
-    .container { width: 100%; max-width: 960px; }
-    header { text-align: center; margin-bottom: 1.5rem; }
-    header h1 { margin: 0 0 0.4rem; font-size: 1.75rem; }
-    header p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .container { width: 100%; max-width: 820px; }
+
+    header { text-align: center; margin-bottom: 1.25rem; }
+    .brand-row {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.65rem;
+      margin-bottom: 0.35rem;
+    }
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      object-fit: contain;
+      border-radius: 8px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.85rem;
+      letter-spacing: -0.02em;
+      font-weight: 800;
+    }
+    header p { margin: 0; color: var(--muted); font-size: 0.92rem; }
     .badge {
-      display: inline-block; margin-top: 0.6rem; padding: 0.25rem 0.65rem;
-      font-size: 0.78rem; border-radius: 999px; background: #064e3b; color: #6ee7b7;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin-top: 0.65rem;
+      padding: 0.3rem 0.75rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border-radius: 999px;
+      background: #064e3b;
+      color: #6ee7b7;
       border: 1px solid #059669;
     }
 
-    .controls {
-      display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center;
-      background: var(--card); padding: 1rem; border-radius: 12px;
-      border: 1px solid var(--border); margin-bottom: 1.5rem; align-items: center;
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.85rem 1.25rem;
+      justify-content: center;
+      align-items: center;
+      background: var(--card);
+      padding: 0.85rem 1rem;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      margin-bottom: 1.25rem;
     }
-    .control-group { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
-    select, input[type="color"] {
-      background: var(--bg); color: var(--text); border: 1px solid var(--border);
-      padding: 0.4rem 0.6rem; border-radius: 6px; cursor: pointer;
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.88rem;
+      color: var(--muted);
     }
+    select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 0.55rem 0.75rem;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      min-height: 40px;
+      cursor: pointer;
+    }
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      cursor: pointer;
+      color: var(--text);
+      min-height: 40px;
+      user-select: none;
+    }
+    .checkbox-label input { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
 
     .dropzone {
-      border: 2px dashed var(--border); border-radius: 14px; padding: 2.5rem 1rem;
-      text-align: center; background: var(--card); cursor: pointer; transition: 0.2s;
+      border: 2px dashed var(--border);
+      border-radius: 16px;
+      padding: 2.5rem 1.25rem;
+      text-align: center;
+      background: var(--card);
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
     }
-    .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: #1e293b99; }
-    .dropzone p { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.88rem; }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: #1e293bb8;
+    }
+    .dropzone-title { font-size: 1.05rem; font-weight: 600; color: var(--text); }
+    .dropzone p { margin: 0.45rem 0 0; color: var(--muted); font-size: 0.86rem; }
+
+    .progress-wrap {
+      display: none;
+      width: 100%;
+      max-width: 420px;
+      height: 8px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 1rem auto 0;
+      border: 1px solid var(--border);
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.2s ease;
+    }
 
     .status-bar {
-      margin: 1rem 0; text-align: center; font-size: 0.9rem; color: var(--accent);
+      margin: 0.9rem 0;
+      text-align: center;
+      font-size: 0.9rem;
+      color: var(--accent);
       min-height: 1.4rem;
     }
     .status-bar.error { color: var(--danger); }
     .status-bar.ok { color: var(--ok); }
 
-    .workspace {
-      display: none; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 1.5rem;
+    .stage-card {
+      display: none;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1rem;
+      margin-top: 0.75rem;
     }
-    @media (max-width: 700px) { .workspace { grid-template-columns: 1fr; } }
+    .stage-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 0.85rem;
+    }
+    .swatches {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+    }
+    .swatch-btn {
+      min-width: 42px;
+      min-height: 40px;
+      padding: 0 0.75rem;
+      border-radius: 8px;
+      border: 2px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+    }
+    .swatch-btn.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1px solid #64748b;
+      display: inline-block;
+    }
+    .dot.trans {
+      background-image: linear-gradient(45deg, #94a3b8 25%, transparent 25%),
+                        linear-gradient(-45deg, #94a3b8 25%, transparent 25%),
+                        linear-gradient(45deg, transparent 75%, #94a3b8 75%),
+                        linear-gradient(-45deg, transparent 75%, #94a3b8 75%);
+      background-size: 8px 8px;
+    }
+    input[type="color"] {
+      width: 42px;
+      height: 40px;
+      padding: 2px;
+      border-radius: 8px;
+      border: 2px solid var(--border);
+      background: var(--bg);
+      cursor: pointer;
+    }
 
-    .panel {
-      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-      padding: 1rem; display: flex; flex-direction: column; align-items: center;
-    }
-    .panel h3 { margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--muted); }
     .img-box {
-      width: 100%; height: 360px; display: flex; align-items: center; justify-content: center;
-      border-radius: 8px; overflow: hidden; border: 1px solid var(--border);
+      width: 100%;
+      height: 440px;
+      max-height: 60vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
     }
-    .checkerboard {
+    .checker-dark {
+      background-color: #18202c;
       background-image:
-        linear-gradient(45deg, #2a3441 25%, transparent 25%),
-        linear-gradient(-45deg, #2a3441 25%, transparent 25%),
-        linear-gradient(45deg, transparent 75%, #2a3441 75%),
-        linear-gradient(-45deg, transparent 75%, #2a3441 75%);
+        linear-gradient(45deg, #263244 25%, transparent 25%),
+        linear-gradient(-45deg, #263244 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #263244 75%),
+        linear-gradient(-45deg, transparent 75%, #263244 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+    .checker-light {
+      background-color: #f1f5f9;
+      background-image:
+        linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+        linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+        linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
       background-size: 20px 20px;
       background-position: 0 0, 0 10px, 10px -10px, -10px 0;
     }
     .img-box canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
 
-    .actions {
-      display: none; flex-wrap: wrap; justify-content: center; gap: 1rem; margin-top: 1.5rem;
+    .sticky-actions {
+      display: none;
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 50;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-top: 1px solid var(--border);
+      padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+      justify-content: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
     }
-    button {
-      background: var(--accent); color: white; border: none; padding: 0.7rem 1.4rem;
-      border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.95rem;
+    button.action-btn {
+      background: var(--accent);
+      color: white;
+      border: none;
+      padding: 0.7rem 1.25rem;
+      min-height: 44px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.92rem;
     }
-    button:hover { background: var(--accent-hover); }
+    button.action-btn:hover { background: var(--accent-hover); }
+    button.secondary { background: var(--card-elevated); border: 1px solid var(--border); }
+    button.secondary:hover { background: #334155; }
     button.danger { background: var(--danger); }
     button.danger:hover { background: var(--danger-hover); }
   </style>
@@ -109,60 +303,68 @@
 <body>
   <div class="container">
     <header>
-      <h1>Ephemeral AI Background Remover</h1>
-      <p>Zero-persistence memory handling • CSP network lockdown • Local WASM/WebGPU</p>
-      <span class="badge">Source image purged from RAM immediately after inference</span>
+      <div class="brand-row">
+        <img src="./icon.png" alt="no-brainer-remover icon" class="brand-icon" />
+        <h1>no-brainer-remover</h1>
+      </div>
+      <p>100% browser-based AI cutout • Zero server uploads • Instant RAM scrub</p>
+      <span class="badge" id="securityBadge">Zero-Persistence Active • Source wiped post-inference</span>
     </header>
 
-    <div class="controls">
+    <div class="toolbar">
       <div class="control-group">
-        <label for="modelSelect">AI Model:</label>
+        <label for="modelSelect">Model:</label>
         <select id="modelSelect">
           <option value="isnet_fp16" selected>High Quality (isnet_fp16)</option>
-          <option value="isnet_quint8">Fast / Lightweight (isnet_quint8)</option>
+          <option value="isnet_quint8">Fast / Mobile (isnet_quint8)</option>
         </select>
       </div>
       <div class="control-group">
-        <label for="bgMode">Background:</label>
-        <select id="bgMode">
-          <option value="transparent" selected>Transparent (PNG)</option>
-          <option value="color">Solid Color</option>
-        </select>
-        <input type="color" id="bgColor" value="#ffffff" disabled />
-      </div>
-      <div class="control-group">
-        <label>
-          <input type="checkbox" id="autoPurgeAfterDownload" checked />
-          Auto-wipe result after download
+        <label class="checkbox-label">
+          <input type="checkbox" id="autoPurgeAfterDownload" />
+          Auto-wipe after download
         </label>
       </div>
     </div>
 
     <div class="dropzone" id="dropzone">
-      <strong>Click to select, drag & drop, or paste (Ctrl+V) an image</strong>
-      <p>PNG, JPG, WEBP up to 25 MB (max 4096×4096 px) • Never stored on disk or sent to any server</p>
+      <div class="dropzone-title">Tap to choose from Photos / Files, drag & drop, or paste</div>
+      <p>PNG, JPG, WEBP up to 25 MB (max 4096×4096 px) • Processed locally on your device</p>
+      <div class="progress-wrap" id="progressWrap">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
       <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" hidden />
     </div>
 
     <div class="status-bar" id="status"></div>
 
-    <div class="workspace" id="workspace">
-      <div class="panel">
-        <h3>Original (Volatile Preview)</h3>
-        <div class="img-box"><canvas id="origCanvas"></canvas></div>
-      </div>
-      <div class="panel">
-        <h3>Result</h3>
-        <div class="img-box checkerboard">
-          <canvas id="outCanvas"></canvas>
+    <div class="stage-card" id="stageCard">
+      <div class="stage-header">
+        <div class="swatches" id="swatchGroup">
+          <button type="button" class="swatch-btn active" data-mode="transparent">
+            <span class="dot trans"></span> Transparent
+          </button>
+          <button type="button" class="swatch-btn" data-mode="color" data-color="#ffffff">
+            <span class="dot" style="background:#ffffff;"></span> White
+          </button>
+          <button type="button" class="swatch-btn" data-mode="color" data-color="#000000">
+            <span class="dot" style="background:#000000;"></span> Black
+          </button>
+          <input type="color" id="customColor" value="#3b82f6" title="Custom Background Color" />
         </div>
+        <button type="button" class="swatch-btn" id="gridToggleBtn">Light Grid</button>
+      </div>
+
+      <div class="img-box checker-dark" id="resultBox">
+        <canvas id="outCanvas"></canvas>
       </div>
     </div>
+  </div>
 
-    <div class="actions" id="actions">
-      <button id="downloadBtn">Download PNG</button>
-      <button class="danger" id="wipeBtn">Purge Image from Memory</button>
-    </div>
+  <div class="sticky-actions" id="stickyActions">
+    <button type="button" class="action-btn secondary" id="copyBtn">Copy PNG</button>
+    <button type="button" class="action-btn" id="downloadBtn">Download PNG</button>
+    <button type="button" class="action-btn danger" id="wipeBtn">Purge RAM</button>
   </div>
 
   <script type="module">
@@ -174,22 +376,37 @@
     const dropzone = document.getElementById('dropzone');
     const fileInput = document.getElementById('fileInput');
     const statusEl = document.getElementById('status');
-    const workspace = document.getElementById('workspace');
-    const actions = document.getElementById('actions');
-    const origCanvas = document.getElementById('origCanvas');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressFill = document.getElementById('progressFill');
+    const stageCard = document.getElementById('stageCard');
+    const stickyActions = document.getElementById('stickyActions');
     const outCanvas = document.getElementById('outCanvas');
+    const resultBox = document.getElementById('resultBox');
     const modelSelect = document.getElementById('modelSelect');
-    const bgMode = document.getElementById('bgMode');
-    const bgColor = document.getElementById('bgColor');
+    const customColor = document.getElementById('customColor');
     const autoPurgeChk = document.getElementById('autoPurgeAfterDownload');
+    const gridToggleBtn = document.getElementById('gridToggleBtn');
 
     let cutoutBitmap = null;
     let currentFileName = 'cutout.png';
+    let currentBgMode = 'transparent';
+    let currentBgColor = '#ffffff';
     let isProcessing = false;
+    let isLightGrid = false;
 
     function setStatus(msg, type = '') {
       statusEl.textContent = msg;
       statusEl.className = 'status-bar' + (type ? ` ${type}` : '');
+    }
+
+    function setProgress(pct) {
+      if (pct === null) {
+        progressWrap.style.display = 'none';
+        progressFill.style.width = '0%';
+      } else {
+        progressWrap.style.display = 'block';
+        progressFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+      }
     }
 
     function sanitizeFilename(name) {
@@ -212,7 +429,7 @@
 
       bytes.fill(0);
       if (!isPNG && !isJPEG && !isWEBP) {
-        throw new Error('Invalid image signature. Only genuine PNG, JPEG, or WEBP files are accepted.');
+        throw new Error('Invalid image signature. Only PNG, JPEG, or WEBP files are accepted.');
       }
     }
 
@@ -231,20 +448,38 @@
         try { cutoutBitmap.close(); } catch (_) {}
         cutoutBitmap = null;
       }
-      scrubCanvas(origCanvas);
       scrubCanvas(outCanvas);
       fileInput.value = '';
       currentFileName = 'cutout.png';
-      workspace.style.display = 'none';
-      actions.style.display = 'none';
-      setStatus(reason, 'ok');
+      stageCard.style.display = 'none';
+      stickyActions.style.display = 'none';
+      setProgress(null);
+      if (reason) setStatus(reason, 'ok');
     }
 
-    bgMode.addEventListener('change', () => {
-      bgColor.disabled = bgMode.value !== 'color';
+    document.querySelectorAll('#swatchGroup .swatch-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#swatchGroup .swatch-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentBgMode = btn.dataset.mode;
+        if (btn.dataset.color) currentBgColor = btn.dataset.color;
+        renderOutput();
+      });
+    });
+
+    customColor.addEventListener('input', (e) => {
+      document.querySelectorAll('#swatchGroup .swatch-btn').forEach(b => b.classList.remove('active'));
+      currentBgMode = 'color';
+      currentBgColor = e.target.value;
       renderOutput();
     });
-    bgColor.addEventListener('input', renderOutput);
+
+    gridToggleBtn.addEventListener('click', () => {
+      isLightGrid = !isLightGrid;
+      resultBox.classList.toggle('checker-light', isLightGrid);
+      resultBox.classList.toggle('checker-dark', !isLightGrid);
+      gridToggleBtn.textContent = isLightGrid ? 'Dark Grid' : 'Light Grid';
+    });
 
     dropzone.addEventListener('click', () => !isProcessing && fileInput.click());
     fileInput.addEventListener('change', (e) => {
@@ -273,12 +508,12 @@
       isProcessing = true;
 
       purgeAllMemory('');
-
-      let sourceBitmap = null;
+      let checkBitmap = null;
       let volatileBlob = null;
 
       try {
         setStatus('Verifying file signature & dimensions...');
+        setProgress(10);
         await validateImageMagicBytes(file);
         currentFileName = sanitizeFilename(file.name);
 
@@ -287,20 +522,12 @@
         volatileBlob = new Blob([byteView], { type: file.type || 'image/png' });
         byteView.fill(0);
 
-        sourceBitmap = await createImageBitmap(volatileBlob);
-        if (sourceBitmap.width > MAX_DIMENSION || sourceBitmap.height > MAX_DIMENSION) {
+        checkBitmap = await createImageBitmap(volatileBlob);
+        if (checkBitmap.width > MAX_DIMENSION || checkBitmap.height > MAX_DIMENSION) {
           throw new Error(`Image exceeds ${MAX_DIMENSION}×${MAX_DIMENSION} px limit.`);
         }
-
-        origCanvas.width = sourceBitmap.width;
-        origCanvas.height = sourceBitmap.height;
-        origCanvas.getContext('2d').drawImage(sourceBitmap, 0, 0);
-
-        sourceBitmap.close();
-        sourceBitmap = null;
-
-        workspace.style.display = 'grid';
-        actions.style.display = 'none';
+        checkBitmap.close();
+        checkBitmap = null;
 
         setStatus('Running isolated local AI inference...');
         const resultBlob = await removeBackground(volatileBlob, {
@@ -308,9 +535,11 @@
           progress: (key, current, total) => {
             if (total > 0) {
               const pct = Math.round((current / total) * 100);
-              setStatus(`Loading AI model asset (${key.split('/').pop()}): ${pct}%`);
+              setProgress(pct);
+              setStatus(`Loading AI model (${key.split('/').pop()}): ${pct}%`);
             } else {
-              setStatus('Processing locally (zero network upload)...');
+              setProgress(85);
+              setStatus('Cutting out subject locally...');
             }
           }
         });
@@ -320,17 +549,17 @@
         cutoutBitmap = await createImageBitmap(resultBlob);
         renderOutput();
 
-        scrubCanvas(origCanvas);
-
-        setStatus('Job complete. Original input wiped from memory.', 'ok');
-        actions.style.display = 'flex';
+        setProgress(null);
+        stageCard.style.display = 'block';
+        stickyActions.style.display = 'flex';
+        setStatus('Done! Original source purged from RAM.', 'ok');
       } catch (err) {
         console.error(err);
         purgeAllMemory('');
         setStatus('Blocked / Error: ' + err.message, 'error');
       } finally {
-        if (sourceBitmap) {
-          try { sourceBitmap.close(); } catch (_) {}
+        if (checkBitmap) {
+          try { checkBitmap.close(); } catch (_) {}
         }
         volatileBlob = null;
         isProcessing = false;
@@ -344,12 +573,25 @@
       const ctx = outCanvas.getContext('2d');
       ctx.clearRect(0, 0, outCanvas.width, outCanvas.height);
 
-      if (bgMode.value === 'color') {
-        ctx.fillStyle = bgColor.value;
+      if (currentBgMode === 'color') {
+        ctx.fillStyle = currentBgColor;
         ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
       }
       ctx.drawImage(cutoutBitmap, 0, 0);
     }
+
+    document.getElementById('copyBtn').addEventListener('click', () => {
+      if (!cutoutBitmap) return;
+      outCanvas.toBlob(async (blob) => {
+        if (!blob) return;
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          setStatus('Copied PNG to clipboard!', 'ok');
+        } catch (err) {
+          setStatus('Clipboard copy blocked by browser—use Download PNG instead.', 'error');
+        }
+      }, 'image/png');
+    });
 
     document.getElementById('downloadBtn').addEventListener('click', () => {
       if (!cutoutBitmap) return;
@@ -367,6 +609,8 @@
           setTimeout(() => {
             purgeAllMemory('Downloaded & auto-wiped result from RAM.');
           }, 1200);
+        } else {
+          setStatus('Downloaded PNG.', 'ok');
         }
       }, 'image/png');
     });
