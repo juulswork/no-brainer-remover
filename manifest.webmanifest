@@ -1,0 +1,19 @@
+{
+  "name": "no brainer remover",
+  "short_name": "no brainer",
+  "description": "Instant background remover that runs privately on your device with zero uploads.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
