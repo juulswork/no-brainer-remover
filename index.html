@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="no-referrer" />
-  <!-- Strict CSP: Allows ONNX WASM execution & model fetches ONLY from pinned CDNs; blocks all other outbound connections -->
+  <!-- Strict CSP: Allows ONNX WASM/JS glue execution & model fetches ONLY from pinned CDNs; blocks all other outbound connections -->
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'none';
-    script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://staticimgly.com blob:;
+    script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://staticimgly.com blob:;
     worker-src 'self' blob:;
     connect-src https://cdn.jsdelivr.net https://staticimgly.com blob:;
     img-src 'self' blob: data:;
@@ -168,9 +168,8 @@
   <script type="module">
     import { removeBackground } from 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm';
 
-    // Security constants
-    const MAX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB limit to prevent memory exhaustion
-    const MAX_DIMENSION = 4096;              // 4K max dimension guard
+    const MAX_FILE_BYTES = 25 * 1024 * 1024;
+    const MAX_DIMENSION = 4096;
 
     const dropzone = document.getElementById('dropzone');
     const fileInput = document.getElementById('fileInput');
@@ -199,7 +198,6 @@
       return `${clean}-nobg.png`;
     }
 
-    // Validate binary magic bytes (PNG, JPEG, WEBP) instead of trusting extension/MIME
     async function validateImageMagicBytes(file) {
       if (!file || file.size === 0) throw new Error('Empty file.');
       if (file.size > MAX_FILE_BYTES) throw new Error('File exceeds 25 MB safety limit.');
@@ -212,13 +210,12 @@
       const isWEBP = bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
                      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
 
-      bytes.fill(0); // Scrub header slice
+      bytes.fill(0);
       if (!isPNG && !isJPEG && !isWEBP) {
         throw new Error('Invalid image signature. Only genuine PNG, JPEG, or WEBP files are accepted.');
       }
     }
 
-    // Overwrite canvas pixel buffers with zeros and reset dimensions to 0x0
     function scrubCanvas(canvas) {
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
@@ -229,7 +226,6 @@
       canvas.height = 0;
     }
 
-    // Full memory wipe of all image artifacts
     function purgeAllMemory(reason = 'All image data purged from RAM.') {
       if (cutoutBitmap) {
         try { cutoutBitmap.close(); } catch (_) {}
@@ -253,7 +249,7 @@
     dropzone.addEventListener('click', () => !isProcessing && fileInput.click());
     fileInput.addEventListener('change', (e) => {
       const f = e.target.files?.[0];
-      fileInput.value = ''; // Detach file handle immediately
+      fileInput.value = '';
       if (f) handleFile(f);
     });
     dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
@@ -270,14 +266,12 @@
       if (item) handleFile(item.getAsFile());
     });
 
-    // Wipe memory if user navigates away or hides tab
     window.addEventListener('beforeunload', () => purgeAllMemory(''));
 
     async function handleFile(file) {
       if (isProcessing) return;
       isProcessing = true;
 
-      // Scrub any prior image before loading a new one
       purgeAllMemory('');
 
       let sourceBitmap = null;
@@ -288,24 +282,20 @@
         await validateImageMagicBytes(file);
         currentFileName = sanitizeFilename(file.name);
 
-        // Read into a volatile ArrayBuffer so we can zero-fill it immediately after decoding
         const rawBuffer = await file.arrayBuffer();
         const byteView = new Uint8Array(rawBuffer);
         volatileBlob = new Blob([byteView], { type: file.type || 'image/png' });
-        byteView.fill(0); // Zero out raw byte buffer in RAM
+        byteView.fill(0);
 
-        // Decode into GPU/RAM bitmap and verify dimensions
         sourceBitmap = await createImageBitmap(volatileBlob);
         if (sourceBitmap.width > MAX_DIMENSION || sourceBitmap.height > MAX_DIMENSION) {
           throw new Error(`Image exceeds ${MAX_DIMENSION}×${MAX_DIMENSION} px limit.`);
         }
 
-        // Draw preview onto volatile canvas
         origCanvas.width = sourceBitmap.width;
         origCanvas.height = sourceBitmap.height;
         origCanvas.getContext('2d').drawImage(sourceBitmap, 0, 0);
 
-        // Close source bitmap immediately; we only pass the volatile blob to the worker
         sourceBitmap.close();
         sourceBitmap = null;
 
@@ -325,14 +315,11 @@
           }
         });
 
-        // Release reference to source blob immediately upon job completion
         volatileBlob = null;
 
-        // Decode result and immediately discard the intermediate resultBlob
         cutoutBitmap = await createImageBitmap(resultBlob);
         renderOutput();
 
-        // Scrub the original preview canvas now that the job is done so the raw input is non-persistent
         scrubCanvas(origCanvas);
 
         setStatus('Job complete. Original input wiped from memory.', 'ok');
@@ -374,7 +361,6 @@
         a.download = currentFileName;
         a.click();
 
-        // Revoke blob URL immediately after triggering download
         setTimeout(() => URL.revokeObjectURL(url), 1000);
 
         if (autoPurgeChk.checked) {
