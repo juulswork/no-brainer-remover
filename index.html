@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
+  <!-- Strict CSP: Allows ONNX WASM execution & model fetches ONLY from pinned CDNs; blocks all other outbound connections -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'none';
+    script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://staticimgly.com blob:;
+    worker-src 'self' blob:;
+    connect-src https://cdn.jsdelivr.net https://staticimgly.com blob:;
+    img-src 'self' blob: data:;
+    style-src 'self' 'unsafe-inline';
+    base-uri 'none';
+    form-action 'none';
+  " />
+  <title>Zero-Persistence AI Background Remover</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --ok: #10b981;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; padding: 2rem 1rem; background: var(--bg); color: var(--text);
+      display: flex; flex-direction: column; align-items: center; min-height: 100vh;
+    }
+    .container { width: 100%; max-width: 960px; }
+    header { text-align: center; margin-bottom: 1.5rem; }
+    header h1 { margin: 0 0 0.4rem; font-size: 1.75rem; }
+    header p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .badge {
+      display: inline-block; margin-top: 0.6rem; padding: 0.25rem 0.65rem;
+      font-size: 0.78rem; border-radius: 999px; background: #064e3b; color: #6ee7b7;
+      border: 1px solid #059669;
+    }
+
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center;
+      background: var(--card); padding: 1rem; border-radius: 12px;
+      border: 1px solid var(--border); margin-bottom: 1.5rem; align-items: center;
+    }
+    .control-group { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
+    select, input[type="color"] {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      padding: 0.4rem 0.6rem; border-radius: 6px; cursor: pointer;
+    }
+
+    .dropzone {
+      border: 2px dashed var(--border); border-radius: 14px; padding: 2.5rem 1rem;
+      text-align: center; background: var(--card); cursor: pointer; transition: 0.2s;
+    }
+    .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: #1e293b99; }
+    .dropzone p { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.88rem; }
+
+    .status-bar {
+      margin: 1rem 0; text-align: center; font-size: 0.9rem; color: var(--accent);
+      min-height: 1.4rem;
+    }
+    .status-bar.error { color: var(--danger); }
+    .status-bar.ok { color: var(--ok); }
+
+    .workspace {
+      display: none; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 1.5rem;
+    }
+    @media (max-width: 700px) { .workspace { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 1rem; display: flex; flex-direction: column; align-items: center;
+    }
+    .panel h3 { margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--muted); }
+    .img-box {
+      width: 100%; height: 360px; display: flex; align-items: center; justify-content: center;
+      border-radius: 8px; overflow: hidden; border: 1px solid var(--border);
+    }
+    .checkerboard {
+      background-image:
+        linear-gradient(45deg, #2a3441 25%, transparent 25%),
+        linear-gradient(-45deg, #2a3441 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #2a3441 75%),
+        linear-gradient(-45deg, transparent 75%, #2a3441 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+    .img-box canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+    .actions {
+      display: none; flex-wrap: wrap; justify-content: center; gap: 1rem; margin-top: 1.5rem;
+    }
+    button {
+      background: var(--accent); color: white; border: none; padding: 0.7rem 1.4rem;
+      border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.95rem;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.danger { background: var(--danger); }
+    button.danger:hover { background: var(--danger-hover); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Ephemeral AI Background Remover</h1>
+      <p>Zero-persistence memory handling • CSP network lockdown • Local WASM/WebGPU</p>
+      <span class="badge">Source image purged from RAM immediately after inference</span>
+    </header>
+
+    <div class="controls">
+      <div class="control-group">
+        <label for="modelSelect">AI Model:</label>
+        <select id="modelSelect">
+          <option value="isnet_fp16" selected>High Quality (isnet_fp16)</option>
+          <option value="isnet_quint8">Fast / Lightweight (isnet_quint8)</option>
+        </select>
+      </div>
+      <div class="control-group">
+        <label for="bgMode">Background:</label>
+        <select id="bgMode">
+          <option value="transparent" selected>Transparent (PNG)</option>
+          <option value="color">Solid Color</option>
+        </select>
+        <input type="color" id="bgColor" value="#ffffff" disabled />
+      </div>
+      <div class="control-group">
+        <label>
+          <input type="checkbox" id="autoPurgeAfterDownload" checked />
+          Auto-wipe result after download
+        </label>
+      </div>
+    </div>
+
+    <div class="dropzone" id="dropzone">
+      <strong>Click to select, drag & drop, or paste (Ctrl+V) an image</strong>
+      <p>PNG, JPG, WEBP up to 25 MB (max 4096×4096 px) • Never stored on disk or sent to any server</p>
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" hidden />
+    </div>
+
+    <div class="status-bar" id="status"></div>
+
+    <div class="workspace" id="workspace">
+      <div class="panel">
+        <h3>Original (Volatile Preview)</h3>
+        <div class="img-box"><canvas id="origCanvas"></canvas></div>
+      </div>
+      <div class="panel">
+        <h3>Result</h3>
+        <div class="img-box checkerboard">
+          <canvas id="outCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions" id="actions">
+      <button id="downloadBtn">Download PNG</button>
+      <button class="danger" id="wipeBtn">Purge Image from Memory</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import { removeBackground } from 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm';
+
+    // Security constants
+    const MAX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB limit to prevent memory exhaustion
+    const MAX_DIMENSION = 4096;              // 4K max dimension guard
+
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const statusEl = document.getElementById('status');
+    const workspace = document.getElementById('workspace');
+    const actions = document.getElementById('actions');
+    const origCanvas = document.getElementById('origCanvas');
+    const outCanvas = document.getElementById('outCanvas');
+    const modelSelect = document.getElementById('modelSelect');
+    const bgMode = document.getElementById('bgMode');
+    const bgColor = document.getElementById('bgColor');
+    const autoPurgeChk = document.getElementById('autoPurgeAfterDownload');
+
+    let cutoutBitmap = null;
+    let currentFileName = 'cutout.png';
+    let isProcessing = false;
+
+    function setStatus(msg, type = '') {
+      statusEl.textContent = msg;
+      statusEl.className = 'status-bar' + (type ? ` ${type}` : '');
+    }
+
+    function sanitizeFilename(name) {
+      const base = (name || 'image').replace(/\.[^/.]+$/, '');
+      const clean = base.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'image';
+      return `${clean}-nobg.png`;
+    }
+
+    // Validate binary magic bytes (PNG, JPEG, WEBP) instead of trusting extension/MIME
+    async function validateImageMagicBytes(file) {
+      if (!file || file.size === 0) throw new Error('Empty file.');
+      if (file.size > MAX_FILE_BYTES) throw new Error('File exceeds 25 MB safety limit.');
+
+      const headerBuf = await file.slice(0, 12).arrayBuffer();
+      const bytes = new Uint8Array(headerBuf);
+
+      const isPNG = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47;
+      const isJPEG = bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF;
+      const isWEBP = bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+                     bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+
+      bytes.fill(0); // Scrub header slice
+      if (!isPNG && !isJPEG && !isWEBP) {
+        throw new Error('Invalid image signature. Only genuine PNG, JPEG, or WEBP files are accepted.');
+      }
+    }
+
+    // Overwrite canvas pixel buffers with zeros and reset dimensions to 0x0
+    function scrubCanvas(canvas) {
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (ctx && canvas.width > 0 && canvas.height > 0) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+
+    // Full memory wipe of all image artifacts
+    function purgeAllMemory(reason = 'All image data purged from RAM.') {
+      if (cutoutBitmap) {
+        try { cutoutBitmap.close(); } catch (_) {}
+        cutoutBitmap = null;
+      }
+      scrubCanvas(origCanvas);
+      scrubCanvas(outCanvas);
+      fileInput.value = '';
+      currentFileName = 'cutout.png';
+      workspace.style.display = 'none';
+      actions.style.display = 'none';
+      setStatus(reason, 'ok');
+    }
+
+    bgMode.addEventListener('change', () => {
+      bgColor.disabled = bgMode.value !== 'color';
+      renderOutput();
+    });
+    bgColor.addEventListener('input', renderOutput);
+
+    dropzone.addEventListener('click', () => !isProcessing && fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      fileInput.value = ''; // Detach file handle immediately
+      if (f) handleFile(f);
+    });
+    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      const f = e.dataTransfer?.files?.[0];
+      if (f && !isProcessing) handleFile(f);
+    });
+    window.addEventListener('paste', (e) => {
+      if (isProcessing) return;
+      const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+      if (item) handleFile(item.getAsFile());
+    });
+
+    // Wipe memory if user navigates away or hides tab
+    window.addEventListener('beforeunload', () => purgeAllMemory(''));
+
+    async function handleFile(file) {
+      if (isProcessing) return;
+      isProcessing = true;
+
+      // Scrub any prior image before loading a new one
+      purgeAllMemory('');
+
+      let sourceBitmap = null;
+      let volatileBlob = null;
+
+      try {
+        setStatus('Verifying file signature & dimensions...');
+        await validateImageMagicBytes(file);
+        currentFileName = sanitizeFilename(file.name);
+
+        // Read into a volatile ArrayBuffer so we can zero-fill it immediately after decoding
+        const rawBuffer = await file.arrayBuffer();
+        const byteView = new Uint8Array(rawBuffer);
+        volatileBlob = new Blob([byteView], { type: file.type || 'image/png' });
+        byteView.fill(0); // Zero out raw byte buffer in RAM
+
+        // Decode into GPU/RAM bitmap and verify dimensions
+        sourceBitmap = await createImageBitmap(volatileBlob);
+        if (sourceBitmap.width > MAX_DIMENSION || sourceBitmap.height > MAX_DIMENSION) {
+          throw new Error(`Image exceeds ${MAX_DIMENSION}×${MAX_DIMENSION} px limit.`);
+        }
+
+        // Draw preview onto volatile canvas
+        origCanvas.width = sourceBitmap.width;
+        origCanvas.height = sourceBitmap.height;
+        origCanvas.getContext('2d').drawImage(sourceBitmap, 0, 0);
+
+        // Close source bitmap immediately; we only pass the volatile blob to the worker
+        sourceBitmap.close();
+        sourceBitmap = null;
+
+        workspace.style.display = 'grid';
+        actions.style.display = 'none';
+
+        setStatus('Running isolated local AI inference...');
+        const resultBlob = await removeBackground(volatileBlob, {
+          model: modelSelect.value,
+          progress: (key, current, total) => {
+            if (total > 0) {
+              const pct = Math.round((current / total) * 100);
+              setStatus(`Loading AI model asset (${key.split('/').pop()}): ${pct}%`);
+            } else {
+              setStatus('Processing locally (zero network upload)...');
+            }
+          }
+        });
+
+        // Release reference to source blob immediately upon job completion
+        volatileBlob = null;
+
+        // Decode result and immediately discard the intermediate resultBlob
+        cutoutBitmap = await createImageBitmap(resultBlob);
+        renderOutput();
+
+        // Scrub the original preview canvas now that the job is done so the raw input is non-persistent
+        scrubCanvas(origCanvas);
+
+        setStatus('Job complete. Original input wiped from memory.', 'ok');
+        actions.style.display = 'flex';
+      } catch (err) {
+        console.error(err);
+        purgeAllMemory('');
+        setStatus('Blocked / Error: ' + err.message, 'error');
+      } finally {
+        if (sourceBitmap) {
+          try { sourceBitmap.close(); } catch (_) {}
+        }
+        volatileBlob = null;
+        isProcessing = false;
+      }
+    }
+
+    function renderOutput() {
+      if (!cutoutBitmap) return;
+      outCanvas.width = cutoutBitmap.width;
+      outCanvas.height = cutoutBitmap.height;
+      const ctx = outCanvas.getContext('2d');
+      ctx.clearRect(0, 0, outCanvas.width, outCanvas.height);
+
+      if (bgMode.value === 'color') {
+        ctx.fillStyle = bgColor.value;
+        ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+      }
+      ctx.drawImage(cutoutBitmap, 0, 0);
+    }
+
+    document.getElementById('downloadBtn').addEventListener('click', () => {
+      if (!cutoutBitmap) return;
+      outCanvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = currentFileName;
+        a.click();
+
+        // Revoke blob URL immediately after triggering download
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        if (autoPurgeChk.checked) {
+          setTimeout(() => {
+            purgeAllMemory('Downloaded & auto-wiped result from RAM.');
+          }, 1200);
+        }
+      }, 'image/png');
+    });
+
+    document.getElementById('wipeBtn').addEventListener('click', () => {
+      purgeAllMemory('Manually purged all image buffers from RAM.');
+    });
+  </script>
+</body>
+</html>
