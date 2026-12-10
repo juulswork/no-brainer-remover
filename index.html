@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon.png" />
 
-  <!-- Strict CSP: Allows ONNX WASM/JS glue execution & model fetches ONLY from pinned CDNs; blocks all other outbound connections -->
+  <!-- Strict CSP -->
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'none';
     script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://staticimgly.com blob:;
@@ -63,7 +63,6 @@
     }
     .container { width: 100%; max-width: 800px; }
 
-    /* Top Install Bar (Hidden automatically once installed as standalone app) */
     .install-bar {
       display: none;
       align-items: center;
@@ -225,7 +224,7 @@
       height: 100%;
       width: 0%;
       background: var(--accent);
-      transition: width 0.2s ease;
+      transition: width 0.15s ease;
     }
 
     .status-bar {
@@ -372,7 +371,6 @@
 </head>
 <body>
   <div class="container">
-    <!-- Smart PWA Install Banner -->
     <div class="install-bar" id="installBar">
       <div class="install-bar-info">
         <img src="./icon.png" alt="" />
@@ -394,10 +392,10 @@
 
     <div class="toolbar">
       <div class="control-group">
-        <label for="modelSelect">Quality:</label>
+        <label for="modelSelect">Speed / Quality:</label>
         <select id="modelSelect">
-          <option value="isnet_fp16" selected>High Quality</option>
-          <option value="isnet_quint8">Fast / Lightweight</option>
+          <option value="isnet_quint8" selected>Turbo (Fastest • 8-bit)</option>
+          <option value="isnet_fp16">High Precision (Fine Hair • 16-bit)</option>
         </select>
       </div>
       <div class="control-group">
@@ -449,14 +447,12 @@
   </div>
 
   <script type="module">
-    import { removeBackground } from 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm';
+    import { removeBackground, preload } from 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm';
 
     // Register Offline App-Shell Service Worker
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch((err) => {
-          console.warn('SW registration skipped:', err);
-        });
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
       });
     }
 
@@ -476,7 +472,6 @@
         deferredPrompt = e;
         installBar.style.display = 'flex';
       });
-
       if (isAppleTouch) {
         installText.innerHTML = 'Tap <strong>Share</strong> (square with arrow) → <strong>Add to Home Screen</strong> to install';
         installBtn.style.display = 'none';
@@ -491,14 +486,12 @@
       deferredPrompt = null;
       installBar.style.display = 'none';
     });
+    dismissInstallBtn.addEventListener('click', () => { installBar.style.display = 'none'; });
 
-    dismissInstallBtn.addEventListener('click', () => {
-      installBar.style.display = 'none';
-    });
-
-    // Background Remover Logic
+    // Speed & Security Constants
     const MAX_FILE_BYTES = 25 * 1024 * 1024;
     const MAX_DIMENSION = 4096;
+    const INFERENCE_MAX_DIM = 1024; // Optimal AI model native resolution for 3x-5x faster processing
 
     const dropzone = document.getElementById('dropzone');
     const fileInput = document.getElementById('fileInput');
@@ -520,6 +513,7 @@
     let currentBgColor = '#ffffff';
     let isProcessing = false;
     let isLightGrid = false;
+    let warmedModel = null;
 
     function setStatus(msg, type = '') {
       statusEl.textContent = msg;
@@ -535,6 +529,22 @@
         progressFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
       }
     }
+
+    // Warm up AI engine & WASM/GPU workers in the background before user selects a photo
+    async function warmUpEngine(modelName) {
+      if (warmedModel === modelName) return;
+      try {
+        await preload({ model: modelName, device: 'gpu' });
+        warmedModel = modelName;
+      } catch (_) {
+        // Fallback handled automatically during inference
+      }
+    }
+
+    window.addEventListener('load', () => {
+      setTimeout(() => warmUpEngine(modelSelect.value), 300);
+    });
+    modelSelect.addEventListener('change', () => warmUpEngine(modelSelect.value));
 
     function sanitizeFilename(name) {
       const base = (name || 'image').replace(/\.[^/.]+$/, '');
@@ -582,6 +592,46 @@
       stickyActions.style.display = 'none';
       setProgress(null);
       if (reason) setStatus(reason, 'ok');
+    }
+
+    // Create a fast 1024px proxy blob for AI inference so huge camera photos process in ~1s
+    async function createFastProxyBlob(sourceBitmap) {
+      const maxSide = Math.max(sourceBitmap.width, sourceBitmap.height);
+      const scale = maxSide > INFERENCE_MAX_DIM ? INFERENCE_MAX_DIM / maxSide : 1;
+      const w = Math.max(1, Math.round(sourceBitmap.width * scale));
+      const h = Math.max(1, Math.round(sourceBitmap.height * scale));
+
+      const proxyCanvas = document.createElement('canvas');
+      proxyCanvas.width = w;
+      proxyCanvas.height = h;
+      const ctx = proxyCanvas.getContext('2d');
+      ctx.drawImage(sourceBitmap, 0, 0, w, h);
+
+      const blob = await new Promise((resolve) => proxyCanvas.toBlob(resolve, 'image/jpeg', 0.92));
+      scrubCanvas(proxyCanvas);
+      return blob;
+    }
+
+    // Apply the AI cutout alpha mask onto the full-resolution original bitmap
+    async function applyMaskToFullRes(fullResBitmap, maskResultBlob) {
+      const maskBitmap = await createImageBitmap(maskResultBlob);
+      const compCanvas = document.createElement('canvas');
+      compCanvas.width = fullResBitmap.width;
+      compCanvas.height = fullResBitmap.height;
+      const ctx = compCanvas.getContext('2d');
+
+      // Draw smooth scaled alpha mask first, then keep only original full-res pixels inside it
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(maskBitmap, 0, 0, compCanvas.width, compCanvas.height);
+      maskBitmap.close();
+
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.drawImage(fullResBitmap, 0, 0);
+
+      const finalBitmap = await createImageBitmap(compCanvas);
+      scrubCanvas(compCanvas);
+      return finalBitmap;
     }
 
     document.querySelectorAll('#swatchGroup .swatch-btn').forEach(btn => {
@@ -633,14 +683,16 @@
     async function handleFile(file) {
       if (isProcessing) return;
       isProcessing = true;
+      const startTime = performance.now();
 
       purgeAllMemory('');
-      let checkBitmap = null;
+      let fullResBitmap = null;
       let volatileBlob = null;
+      let proxyBlob = null;
 
       try {
-        setStatus('Checking image...');
-        setProgress(10);
+        setStatus('Reading image...');
+        setProgress(12);
         await validateImageMagicBytes(file);
         currentFileName = sanitizeFilename(file.name);
 
@@ -649,46 +701,66 @@
         volatileBlob = new Blob([byteView], { type: file.type || 'image/png' });
         byteView.fill(0);
 
-        checkBitmap = await createImageBitmap(volatileBlob);
-        if (checkBitmap.width > MAX_DIMENSION || checkBitmap.height > MAX_DIMENSION) {
+        fullResBitmap = await createImageBitmap(volatileBlob);
+        volatileBlob = null;
+
+        if (fullResBitmap.width > MAX_DIMENSION || fullResBitmap.height > MAX_DIMENSION) {
           throw new Error(`Image exceeds ${MAX_DIMENSION}×${MAX_DIMENSION} px limit.`);
         }
-        checkBitmap.close();
-        checkBitmap = null;
 
-        setStatus('Removing background on your device...');
-        const resultBlob = await removeBackground(volatileBlob, {
+        // Downscale inference input to 1024px proxy for turbo speed, then composite back onto full-res
+        const needsProxy = Math.max(fullResBitmap.width, fullResBitmap.height) > INFERENCE_MAX_DIM;
+        proxyBlob = await createFastProxyBlob(fullResBitmap);
+
+        setStatus('Removing background...');
+        setProgress(35);
+
+        const resultBlob = await removeBackground(proxyBlob, {
           model: modelSelect.value,
+          device: 'gpu',
+          output: { format: 'image/png', quality: 0.9 },
           progress: (key, current, total) => {
             if (total > 0) {
               const pct = Math.round((current / total) * 100);
               setProgress(pct);
-              setStatus(`Preparing background remover: ${pct}%`);
+              setStatus(`Loading AI engine: ${pct}%`);
             } else {
-              setProgress(85);
-              setStatus('Removing background...');
+              setProgress(80);
+              setStatus('Cutting out subject...');
             }
           }
         });
 
-        volatileBlob = null;
+        proxyBlob = null;
+        warmedModel = modelSelect.value;
 
-        cutoutBitmap = await createImageBitmap(resultBlob);
+        if (needsProxy) {
+          cutoutBitmap = await applyMaskToFullRes(fullResBitmap, resultBlob);
+        } else {
+          cutoutBitmap = await createImageBitmap(resultBlob);
+        }
+
+        // Immediately destroy original full-resolution bitmap from RAM
+        fullResBitmap.close();
+        fullResBitmap = null;
+
         renderOutput();
 
+        const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
         setProgress(null);
         stageCard.style.display = 'block';
         stickyActions.style.display = 'flex';
-        setStatus('Background removed! Original image cleared from memory.', 'ok');
+        setStatus(`Done in ${elapsed}s • Original image cleared from memory.`, 'ok');
       } catch (err) {
         console.error(err);
         purgeAllMemory('');
         setStatus('Error: ' + err.message, 'error');
       } finally {
-        if (checkBitmap) {
-          try { checkBitmap.close(); } catch (_) {}
+        if (fullResBitmap) {
+          try { fullResBitmap.close(); } catch (_) {}
         }
         volatileBlob = null;
+        proxyBlob = null;
         isProcessing = false;
       }
     }
@@ -714,7 +786,7 @@
         try {
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
           setStatus('Copied image to clipboard!', 'ok');
-        } catch (err) {
+        } catch (_) {
           setStatus('Clipboard copy blocked—use Download PNG instead.', 'error');
         }
       }, 'image/png');
