@@ -55,7 +55,7 @@
       overscroll-behavior-y: none;
     }
     body {
-      padding: calc(1.75rem + env(safe-area-inset-top)) 1rem calc(6.5rem + env(safe-area-inset-bottom));
+      padding: calc(2rem + env(safe-area-inset-top)) 1rem calc(6.5rem + env(safe-area-inset-bottom));
       background: radial-gradient(circle at top, #172544 0%, var(--bg) 55%);
       display: flex;
       flex-direction: column;
@@ -114,14 +114,14 @@
 
     header {
       text-align: center;
-      margin-bottom: 1.5rem;
+      margin-bottom: 1.75rem;
     }
     .brand-row {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 0.75rem;
-      margin-bottom: 0.45rem;
+      margin-bottom: 0.5rem;
     }
     .brand-icon {
       width: 48px;
@@ -148,52 +148,10 @@
       letter-spacing: -0.01em;
     }
 
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75rem 1.5rem;
-      justify-content: center;
-      align-items: center;
-      background: var(--card);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      padding: 0.75rem 1.1rem;
-      border-radius: 16px;
-      border: 1px solid var(--border);
-      margin-bottom: 1.25rem;
-    }
-    .control-group {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: 0.88rem;
-      color: var(--muted);
-    }
-    select {
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 0.5rem 0.75rem;
-      border-radius: 10px;
-      font-size: 0.88rem;
-      min-height: 40px;
-      cursor: pointer;
-    }
-    .checkbox-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.45rem;
-      cursor: pointer;
-      color: var(--text);
-      min-height: 40px;
-      user-select: none;
-    }
-    .checkbox-label input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
-
     .dropzone {
       border: 2px dashed var(--border);
       border-radius: 20px;
-      padding: 2.75rem 1.25rem;
+      padding: 2.85rem 1.25rem;
       text-align: center;
       background: var(--card);
       backdrop-filter: blur(12px);
@@ -387,28 +345,12 @@
         <img src="./icon.png" alt="no brainer remover icon" class="brand-icon" />
         <h1>no brainer remover</h1>
       </div>
-      <p>Instant background remover • Runs privately on your device • No uploads</p>
+      <p>Instant background remover • Runs privately on your device • Always auto-wiped</p>
     </header>
-
-    <div class="toolbar">
-      <div class="control-group">
-        <label for="modelSelect">Speed / Quality:</label>
-        <select id="modelSelect">
-          <option value="isnet_quint8" selected>Turbo (Fastest • 8-bit)</option>
-          <option value="isnet_fp16">High Precision (Fine Hair • 16-bit)</option>
-        </select>
-      </div>
-      <div class="control-group">
-        <label class="checkbox-label">
-          <input type="checkbox" id="autoPurgeAfterDownload" />
-          Auto-clear after download
-        </label>
-      </div>
-    </div>
 
     <div class="dropzone" id="dropzone">
       <div class="dropzone-title">Tap to choose an image, drag & drop, or paste</div>
-      <p>PNG, JPG, WEBP up to 25 MB • Images stay in temporary memory and are never saved</p>
+      <p>PNG, JPG, WEBP up to 25 MB • Images are wiped from memory automatically when done</p>
       <div class="progress-wrap" id="progressWrap">
         <div class="progress-fill" id="progressFill"></div>
       </div>
@@ -441,9 +383,9 @@
   </div>
 
   <div class="sticky-actions" id="stickyActions">
-    <button type="button" class="action-btn secondary" id="copyBtn">Copy Image</button>
-    <button type="button" class="action-btn" id="downloadBtn">Download PNG</button>
-    <button type="button" class="action-btn danger" id="wipeBtn">Clear Image</button>
+    <button type="button" class="action-btn secondary" id="copyBtn">Copy & Clear</button>
+    <button type="button" class="action-btn" id="downloadBtn">Download & Clear</button>
+    <button type="button" class="action-btn danger" id="wipeBtn">Clear Now</button>
   </div>
 
   <script type="module">
@@ -489,9 +431,10 @@
     dismissInstallBtn.addEventListener('click', () => { installBar.style.display = 'none'; });
 
     // Speed & Security Constants
+    const MODEL_NAME = 'isnet_quint8';
     const MAX_FILE_BYTES = 25 * 1024 * 1024;
     const MAX_DIMENSION = 4096;
-    const INFERENCE_MAX_DIM = 1024; // Optimal AI model native resolution for 3x-5x faster processing
+    const INFERENCE_MAX_DIM = 1024;
 
     const dropzone = document.getElementById('dropzone');
     const fileInput = document.getElementById('fileInput');
@@ -502,9 +445,7 @@
     const stickyActions = document.getElementById('stickyActions');
     const outCanvas = document.getElementById('outCanvas');
     const resultBox = document.getElementById('resultBox');
-    const modelSelect = document.getElementById('modelSelect');
     const customColor = document.getElementById('customColor');
-    const autoPurgeChk = document.getElementById('autoPurgeAfterDownload');
     const gridToggleBtn = document.getElementById('gridToggleBtn');
 
     let cutoutBitmap = null;
@@ -513,7 +454,6 @@
     let currentBgColor = '#ffffff';
     let isProcessing = false;
     let isLightGrid = false;
-    let warmedModel = null;
 
     function setStatus(msg, type = '') {
       statusEl.textContent = msg;
@@ -530,21 +470,12 @@
       }
     }
 
-    // Warm up AI engine & WASM/GPU workers in the background before user selects a photo
-    async function warmUpEngine(modelName) {
-      if (warmedModel === modelName) return;
-      try {
-        await preload({ model: modelName, device: 'gpu' });
-        warmedModel = modelName;
-      } catch (_) {
-        // Fallback handled automatically during inference
-      }
-    }
-
+    // Warm up AI engine in the background immediately on load
     window.addEventListener('load', () => {
-      setTimeout(() => warmUpEngine(modelSelect.value), 300);
+      setTimeout(() => {
+        preload({ model: MODEL_NAME, device: 'gpu' }).catch(() => {});
+      }, 250);
     });
-    modelSelect.addEventListener('change', () => warmUpEngine(modelSelect.value));
 
     function sanitizeFilename(name) {
       const base = (name || 'image').replace(/\.[^/.]+$/, '');
@@ -580,7 +511,7 @@
       canvas.height = 0;
     }
 
-    function purgeAllMemory(reason = 'Image cleared from memory.') {
+    function purgeAllMemory(reason = 'Image wiped from memory.') {
       if (cutoutBitmap) {
         try { cutoutBitmap.close(); } catch (_) {}
         cutoutBitmap = null;
@@ -594,7 +525,6 @@
       if (reason) setStatus(reason, 'ok');
     }
 
-    // Create a fast 1024px proxy blob for AI inference so huge camera photos process in ~1s
     async function createFastProxyBlob(sourceBitmap) {
       const maxSide = Math.max(sourceBitmap.width, sourceBitmap.height);
       const scale = maxSide > INFERENCE_MAX_DIM ? INFERENCE_MAX_DIM / maxSide : 1;
@@ -612,7 +542,6 @@
       return blob;
     }
 
-    // Apply the AI cutout alpha mask onto the full-resolution original bitmap
     async function applyMaskToFullRes(fullResBitmap, maskResultBlob) {
       const maskBitmap = await createImageBitmap(maskResultBlob);
       const compCanvas = document.createElement('canvas');
@@ -620,7 +549,6 @@
       compCanvas.height = fullResBitmap.height;
       const ctx = compCanvas.getContext('2d');
 
-      // Draw smooth scaled alpha mask first, then keep only original full-res pixels inside it
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(maskBitmap, 0, 0, compCanvas.width, compCanvas.height);
@@ -708,7 +636,6 @@
           throw new Error(`Image exceeds ${MAX_DIMENSION}×${MAX_DIMENSION} px limit.`);
         }
 
-        // Downscale inference input to 1024px proxy for turbo speed, then composite back onto full-res
         const needsProxy = Math.max(fullResBitmap.width, fullResBitmap.height) > INFERENCE_MAX_DIM;
         proxyBlob = await createFastProxyBlob(fullResBitmap);
 
@@ -716,14 +643,14 @@
         setProgress(35);
 
         const resultBlob = await removeBackground(proxyBlob, {
-          model: modelSelect.value,
+          model: MODEL_NAME,
           device: 'gpu',
           output: { format: 'image/png', quality: 0.9 },
           progress: (key, current, total) => {
             if (total > 0) {
               const pct = Math.round((current / total) * 100);
               setProgress(pct);
-              setStatus(`Loading AI engine: ${pct}%`);
+              setStatus(`Preparing engine: ${pct}%`);
             } else {
               setProgress(80);
               setStatus('Cutting out subject...');
@@ -732,7 +659,6 @@
         });
 
         proxyBlob = null;
-        warmedModel = modelSelect.value;
 
         if (needsProxy) {
           cutoutBitmap = await applyMaskToFullRes(fullResBitmap, resultBlob);
@@ -740,7 +666,7 @@
           cutoutBitmap = await createImageBitmap(resultBlob);
         }
 
-        // Immediately destroy original full-resolution bitmap from RAM
+        // Immediately wipe original source image from RAM
         fullResBitmap.close();
         fullResBitmap = null;
 
@@ -750,7 +676,7 @@
         setProgress(null);
         stageCard.style.display = 'block';
         stickyActions.style.display = 'flex';
-        setStatus(`Done in ${elapsed}s • Original image cleared from memory.`, 'ok');
+        setStatus(`Done in ${elapsed}s • Original image wiped.`, 'ok');
       } catch (err) {
         console.error(err);
         purgeAllMemory('');
@@ -785,9 +711,9 @@
         if (!blob) return;
         try {
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          setStatus('Copied image to clipboard!', 'ok');
+          purgeAllMemory('Copied to clipboard & wiped from memory.');
         } catch (_) {
-          setStatus('Clipboard copy blocked—use Download PNG instead.', 'error');
+          setStatus('Clipboard copy blocked—use Download & Clear instead.', 'error');
         }
       }, 'image/png');
     });
@@ -802,20 +728,15 @@
         a.download = currentFileName;
         a.click();
 
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-        if (autoPurgeChk.checked) {
-          setTimeout(() => {
-            purgeAllMemory('Downloaded & cleared from memory.');
-          }, 1200);
-        } else {
-          setStatus('Downloaded PNG.', 'ok');
-        }
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+          purgeAllMemory('Downloaded & wiped from memory.');
+        }, 1200);
       }, 'image/png');
     });
 
     document.getElementById('wipeBtn').addEventListener('click', () => {
-      purgeAllMemory('Cleared image from memory.');
+      purgeAllMemory('Image wiped from memory.');
     });
   </script>
 </body>
